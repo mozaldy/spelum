@@ -20,6 +20,8 @@ struct ImportScriptSheet: View {
     @State private var activePickerKind: ImportFilePickerKind?
     @State private var isPresentingFileImporter = false
     @State private var showingDiscardConfirmation = false
+    @State private var showingNotesReplaceAlert = false
+    @State private var pendingExtractedNotesScript: String?
     @State private var errorMessage: String?
 
     private var isScriptTextValid: Bool {
@@ -56,8 +58,18 @@ struct ImportScriptSheet: View {
                     errorSection(errorMessage)
                 }
                 titleSection
+                ImportScriptPDFSection(
+                    stagedPDF: stagedPDF,
+                    draftText: draftText,
+                    onChooseOrReplacePDF: { presentPicker(.pdfDeck) },
+                    onRemovePDF: removeStagedPDF,
+                    onLoadExtractedNotes: { extracted in
+                        draftText = extracted
+                        loadedScriptFileName = nil
+                        errorMessage = nil
+                    }
+                )
                 fileImportSection
-                pdfDeckSection
                 pasteScriptSection
                 if isScriptTextValid || stagedPDF != nil {
                     ImportPairingPreviewSection(
@@ -68,7 +80,7 @@ struct ImportScriptSheet: View {
                     )
                 }
             }
-            .navigationTitle("Import Script")
+            .navigationTitle("Import Presentation")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -113,6 +125,27 @@ struct ImportScriptSheet: View {
                     Text("Finish resolving your script or PDF pairing, or discard your draft.")
                 }
             }
+            .confirmationDialog(
+                "Presenter notes found in this PDF.",
+                isPresented: $showingNotesReplaceAlert,
+                titleVisibility: .visible
+            ) {
+                Button("Use Extracted Notes") {
+                    if let pending = pendingExtractedNotesScript {
+                        draftText = pending
+                        loadedScriptFileName = nil
+                    }
+                    pendingExtractedNotesScript = nil
+                }
+                Button("Keep Current Script", role: .cancel) {
+                    pendingExtractedNotesScript = nil
+                }
+            } message: {
+                Text(
+                    "Replace your current draft script with the presenter notes parsed from this PDF? " +
+                    "Your cropped slide images are already attached."
+                )
+            }
             .onChange(of: draftText) { _, newValue in
                 if !newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     errorMessage = nil
@@ -154,58 +187,9 @@ struct ImportScriptSheet: View {
                     .accessibilityIdentifier("loadedScriptFileNameLabel")
             }
         } header: {
-            Text("Script File")
+            Text("Script File (Optional)")
         } footer: {
-            Text("UTF-8 files load into the same draft so you can preview headings or attach slides.")
-        }
-    }
-
-    private var pdfDeckSection: some View {
-        Section {
-            if let stagedPDF {
-                HStack(spacing: 12) {
-                    Image(systemName: "doc.richtext.fill")
-                        .foregroundStyle(Color.accentColor)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(stagedPDF.displayFileName)
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
-                            .accessibilityIdentifier("selectedPDFNameLabel")
-                        Text("\(stagedPDF.pageCount) \(stagedPDF.pageCount == 1 ? "page" : "pages")")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .accessibilityIdentifier("selectedPDFPageCountLabel")
-                    }
-                    Spacer()
-                }
-
-                Button {
-                    presentPicker(.pdfDeck)
-                } label: {
-                    Label("Replace Slide PDF…", systemImage: "arrow.triangle.2.circlepath")
-                }
-                .accessibilityIdentifier("replacePDFButton")
-
-                Button(role: .destructive) {
-                    removeStagedPDF()
-                } label: {
-                    Label("Remove Slide PDF", systemImage: "trash")
-                }
-                .accessibilityIdentifier("removePDFButton")
-            } else {
-                Button {
-                    presentPicker(.pdfDeck)
-                } label: {
-                    Label("Attach Keynote Slide PDF…", systemImage: "rectangle.stack.badge.plus")
-                }
-                .accessibilityIdentifier("choosePDFButton")
-                .accessibilityHint("Optional. Opens Files to pair a static PDF deck with ## slide headings.")
-            }
-        } header: {
-            Text("Slides (Optional)")
-        } footer: {
-            Text("Export your Keynote deck as a static PDF. Spelum copies it locally and pairs pages in order.")
+            Text("UTF-8 files load into the same draft so you can preview headings or pair with a static slide PDF.")
         }
     }
 
@@ -341,10 +325,29 @@ private extension ImportScriptSheet {
         errorMessage = nil
         do {
             let inspected = try SlideDeckStorage.inspectAndStagePDF(from: url)
+            let previousExtractedScript = stagedPDF?.extractedNotesScript
             if let previous = stagedPDF {
                 SlideDeckStorage.removeStagedFile(at: previous.stagedURL)
             }
             stagedPDF = inspected
+
+            if draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               let suggested = inspected.suggestedTitle {
+                draftTitle = suggested
+            }
+
+            if let extractedScript = inspected.extractedNotesScript {
+                let currentIsEmpty = draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                let currentWasPreviousExtracted = previousExtractedScript != nil
+                    && draftText == previousExtractedScript
+                if currentIsEmpty || currentWasPreviousExtracted {
+                    draftText = extractedScript
+                    loadedScriptFileName = nil
+                } else if draftText != extractedScript {
+                    pendingExtractedNotesScript = extractedScript
+                    showingNotesReplaceAlert = true
+                }
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -352,6 +355,7 @@ private extension ImportScriptSheet {
 
     private func removeStagedPDF() {
         errorMessage = nil
+        pendingExtractedNotesScript = nil
         cleanupStagedPDF()
     }
 
