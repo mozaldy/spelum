@@ -39,6 +39,36 @@ nonisolated struct InspectedPDFDeck: Equatable, Hashable, Sendable {
     let displayFileName: String
     let pageCount: Int
     let pageAspectRatios: [Double]
+    let extractedNotesScript: String?
+    let extractedNotesSlideCount: Int
+
+    init(
+        stagedURL: URL,
+        displayFileName: String,
+        pageCount: Int,
+        pageAspectRatios: [Double],
+        extractedNotesScript: String? = nil,
+        extractedNotesSlideCount: Int = 0
+    ) {
+        self.stagedURL = stagedURL
+        self.displayFileName = displayFileName
+        self.pageCount = pageCount
+        self.pageAspectRatios = pageAspectRatios
+        self.extractedNotesScript = extractedNotesScript
+        self.extractedNotesSlideCount = extractedNotesSlideCount
+    }
+
+    var isSlidesWithNotes: Bool {
+        extractedNotesScript != nil
+    }
+
+    var suggestedTitle: String? {
+        let stripped = URL(fileURLWithPath: displayFileName)
+            .deletingPathExtension()
+            .lastPathComponent
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return stripped.isEmpty ? nil : stripped
+    }
 }
 
 nonisolated struct CopiedSlideDeck: Equatable, Sendable {
@@ -139,19 +169,41 @@ nonisolated enum SlideDeckStorage {
             throw PresentationImportError.unreadableOrCorruptPDF
         }
 
-        let inspected = try inspectPDFData(data)
+        let displayName = sourceURL.lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
+        return try inspectAndStagePDFData(
+            data,
+            displayFileName: displayName.isEmpty ? "Slides.pdf" : displayName
+        )
+    }
+
+    static func inspectAndStagePDFData(
+        _ data: Data,
+        displayFileName: String
+    ) throws -> InspectedPDFDeck {
+        let originalInspected = try inspectPDFData(data)
+        let extractedNotes = SlideNotesPDFParser.extract(from: data)
+        let stagedData = extractedNotes?.croppedPDFData ?? data
+        let finalInspected: (pageCount: Int, pageAspectRatios: [Double])
+        if let extractedNotes {
+            finalInspected = (try? inspectPDFData(extractedNotes.croppedPDFData)) ?? originalInspected
+        } else {
+            finalInspected = originalInspected
+        }
+
         let stagingDir = FileManager.default.temporaryDirectory
             .appendingPathComponent(stagingSubdirectoryName, isDirectory: true)
         do {
             try FileManager.default.createDirectory(at: stagingDir, withIntermediateDirectories: true)
             let stagedURL = stagingDir.appendingPathComponent("\(UUID().uuidString.lowercased()).pdf")
-            try data.write(to: stagedURL, options: .atomic)
-            let displayName = sourceURL.lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
+            try stagedData.write(to: stagedURL, options: .atomic)
+            let normalizedName = displayFileName.trimmingCharacters(in: .whitespacesAndNewlines)
             return InspectedPDFDeck(
                 stagedURL: stagedURL,
-                displayFileName: displayName.isEmpty ? "Slides.pdf" : displayName,
-                pageCount: inspected.pageCount,
-                pageAspectRatios: inspected.pageAspectRatios
+                displayFileName: normalizedName.isEmpty ? "Slides.pdf" : normalizedName,
+                pageCount: finalInspected.pageCount,
+                pageAspectRatios: finalInspected.pageAspectRatios,
+                extractedNotesScript: extractedNotes?.generatedScript,
+                extractedNotesSlideCount: extractedNotes?.pagesWithNotesCount ?? 0
             )
         } catch {
             throw PresentationImportError.deckCopyFailed

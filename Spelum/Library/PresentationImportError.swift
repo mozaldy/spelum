@@ -10,6 +10,7 @@ enum PresentationImportError: LocalizedError, Equatable, Sendable {
     case invalidDeckPath
     case deckCopyFailed
     case slideCountMismatch(headings: Int, pages: Int)
+    case noPresenterNotesFound
 
     var errorDescription: String? {
         switch self {
@@ -38,6 +39,8 @@ enum PresentationImportError: LocalizedError, Equatable, Sendable {
                     "for \(pages) PDF \(pages == 1 ? "page" : "pages"). " +
                     "Match one ## heading per PDF page before importing."
             }
+        case .noPresenterNotesFound:
+            "No presenter notes layout was found in this PDF. Export with Slides and Notes enabled, or import a separate script."
         }
     }
 }
