@@ -264,32 +264,4 @@ final class PresentationStore {
 
         return try importScript(text: loaded.text, title: chosenTitle, pdfFileURL: pdfFileURL)
     }
-
-    @discardableResult
-    func importSlidesWithNotesPDF(
-        fromFileURL url: URL,
-        title: String? = nil
-    ) throws -> PresentationRecord {
-        let staged = try SlideDeckStorage.inspectAndStagePDF(from: url)
-        defer {
-            SlideDeckStorage.removeStagedFile(at: staged.stagedURL)
-        }
-        guard let extractedScript = staged.extractedNotesScript else {
-            throw PresentationImportError.noPresenterNotesFound
-        }
-
-        let trimmedExplicit = title?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let chosenTitle: String?
-        if let trimmedExplicit, !trimmedExplicit.isEmpty {
-            chosenTitle = trimmedExplicit
-        } else {
-            chosenTitle = staged.suggestedTitle
-        }
-
-        return try importScript(
-            text: extractedScript,
-            title: chosenTitle,
-            pdfFileURL: staged.stagedURL
-        )
-    }
 }

@@ -20,7 +20,7 @@ struct ImportScriptSheet: View {
     @State private var activePickerKind: ImportFilePickerKind?
     @State private var isPresentingFileImporter = false
     @State private var showingDiscardConfirmation = false
-    @State private var showingReplaceScriptWithNotesConfirmation = false
+    @State private var showingNotesReplaceAlert = false
     @State private var pendingExtractedNotesScript: String?
     @State private var errorMessage: String?
 
@@ -58,7 +58,17 @@ struct ImportScriptSheet: View {
                     errorSection(errorMessage)
                 }
                 titleSection
-                pdfDeckSection
+                ImportScriptPDFSection(
+                    stagedPDF: stagedPDF,
+                    draftText: draftText,
+                    onChooseOrReplacePDF: { presentPicker(.pdfDeck) },
+                    onRemovePDF: removeStagedPDF,
+                    onLoadExtractedNotes: { extracted in
+                        draftText = extracted
+                        loadedScriptFileName = nil
+                        errorMessage = nil
+                    }
+                )
                 fileImportSection
                 pasteScriptSection
                 if isScriptTextValid || stagedPDF != nil {
@@ -117,7 +127,7 @@ struct ImportScriptSheet: View {
             }
             .confirmationDialog(
                 "Presenter notes found in this PDF.",
-                isPresented: $showingReplaceScriptWithNotesConfirmation,
+                isPresented: $showingNotesReplaceAlert,
                 titleVisibility: .visible
             ) {
                 Button("Use Extracted Notes") {
@@ -131,7 +141,10 @@ struct ImportScriptSheet: View {
                     pendingExtractedNotesScript = nil
                 }
             } message: {
-                Text("Replace your current draft script with the presenter notes parsed from this PDF? Your cropped slide images are already attached.")
+                Text(
+                    "Replace your current draft script with the presenter notes parsed from this PDF? " +
+                    "Your cropped slide images are already attached."
+                )
             }
             .onChange(of: draftText) { _, newValue in
                 if !newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -178,80 +191,6 @@ struct ImportScriptSheet: View {
         } footer: {
             Text("UTF-8 files load into the same draft so you can preview headings or pair with a static slide PDF.")
         }
-    }
-
-    private var pdfDeckSection: some View {
-        Section {
-            if let stagedPDF {
-                HStack(spacing: 12) {
-                    Image(systemName: stagedPDF.isSlidesWithNotes ? "doc.text.image.fill" : "doc.richtext.fill")
-                        .foregroundStyle(stagedPDF.isSlidesWithNotes ? Color.green : Color.accentColor)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(stagedPDF.displayFileName)
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
-                            .accessibilityIdentifier("selectedPDFNameLabel")
-                        Text("\(stagedPDF.pageCount) \(stagedPDF.pageCount == 1 ? "slide" : "slides")")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .accessibilityIdentifier("selectedPDFPageCountLabel")
-                        if stagedPDF.isSlidesWithNotes {
-                            Text(extractedNotesStatusSummary(for: stagedPDF))
-                                .font(.caption)
-                                .foregroundStyle(.green)
-                                .accessibilityIdentifier("extractedNotesStatusLabel")
-                        }
-                    }
-                    Spacer()
-                }
-
-                if let extractedScript = stagedPDF.extractedNotesScript,
-                   draftText != extractedScript {
-                    Button {
-                        draftText = extractedScript
-                        loadedScriptFileName = nil
-                        errorMessage = nil
-                    } label: {
-                        Label("Load Extracted Presenter Notes", systemImage: "text.badge.plus")
-                    }
-                    .accessibilityIdentifier("loadExtractedNotesButton")
-                }
-
-                Button {
-                    presentPicker(.pdfDeck)
-                } label: {
-                    Label("Replace PDF…", systemImage: "arrow.triangle.2.circlepath")
-                }
-                .accessibilityIdentifier("replacePDFButton")
-
-                Button(role: .destructive) {
-                    removeStagedPDF()
-                } label: {
-                    Label("Remove PDF", systemImage: "trash")
-                }
-                .accessibilityIdentifier("removePDFButton")
-            } else {
-                Button {
-                    presentPicker(.pdfDeck)
-                } label: {
-                    Label("Import Slides or Notes PDF…", systemImage: "rectangle.stack.badge.plus")
-                }
-                .accessibilityIdentifier("choosePDFButton")
-                .accessibilityHint("Opens Files to import a Keynote Slides with Notes PDF or attach a static slide PDF.")
-            }
-        } header: {
-            Text("Slides & Notes PDF")
-        } footer: {
-            Text("Export from Keynote with Slides and Notes to auto-parse both your cropped slides and speaker script, or attach a static slide PDF.")
-        }
-    }
-
-    private func extractedNotesStatusSummary(for pdf: InspectedPDFDeck) -> String {
-        if pdf.extractedNotesSlideCount == pdf.pageCount {
-            return "Cropped slides & script parsed from presenter notes"
-        }
-        return "Cropped slides · Notes found on \(pdf.extractedNotesSlideCount) of \(pdf.pageCount) slides"
     }
 
     private var pasteScriptSection: some View {
@@ -406,7 +345,7 @@ private extension ImportScriptSheet {
                     loadedScriptFileName = nil
                 } else if draftText != extractedScript {
                     pendingExtractedNotesScript = extractedScript
-                    showingReplaceScriptWithNotesConfirmation = true
+                    showingNotesReplaceAlert = true
                 }
             }
         } catch {

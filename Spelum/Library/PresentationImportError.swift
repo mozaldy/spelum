@@ -40,7 +40,8 @@ enum PresentationImportError: LocalizedError, Equatable, Sendable {
                     "Match one ## heading per PDF page before importing."
             }
         case .noPresenterNotesFound:
-            "No presenter notes layout was found in this PDF. Export with Slides and Notes enabled, or import a separate script."
+            "No presenter notes layout was found in this PDF. " +
+                "Export with Slides and Notes enabled, or import a separate script."
         }
     }
 }
